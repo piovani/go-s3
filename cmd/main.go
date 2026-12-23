@@ -1,16 +1,19 @@
 package main
 
 import (
+	"context"
 	"io"
 	"log"
 	"net/http"
-
-	"context"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/piovani/go-class/internal/config"
 	"github.com/piovani/go-class/internal/storage/storage"
 )
+
+// Tempo de vida das URLs assinadas.
+const presignExpires = 15 * time.Minute
 
 var storageClient *storage.S3Client
 
@@ -29,6 +32,9 @@ func main() {
 	r.GET("/list", ListHandler)
 	r.GET("/download", DownloadHandler)
 	r.DELETE("/delete", DeleteHandler)
+
+	r.GET("/presign/upload", PresignUploadHandler)
+	r.GET("/presign/download", PresignDownloadHandler)
 
 	if err := r.Run(); err != nil {
 		log.Fatalf("failed to run server: %v", err)
@@ -111,4 +117,38 @@ func DeleteHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"message": "delete successful",
 	})
+}
+
+// PresignUploadHandler devolve uma URL para o cliente fazer PUT direto no S3.
+func PresignUploadHandler(c *gin.Context) {
+	fileName := c.Query("file")
+	if fileName == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "file is required"})
+		return
+	}
+
+	url, err := storageClient.PresignUpload(c.Request.Context(), fileName, presignExpires)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"url": url, "expires_in": presignExpires.String()})
+}
+
+// PresignDownloadHandler devolve uma URL temporária para baixar um arquivo privado.
+func PresignDownloadHandler(c *gin.Context) {
+	fileName := c.Query("file")
+	if fileName == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "file is required"})
+		return
+	}
+
+	url, err := storageClient.PresignDownload(c.Request.Context(), fileName, presignExpires)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"url": url, "expires_in": presignExpires.String()})
 }

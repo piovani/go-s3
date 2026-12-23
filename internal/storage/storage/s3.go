@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsCfg "github.com/aws/aws-sdk-go-v2/config"
@@ -15,6 +16,7 @@ import (
 
 type S3Client struct {
 	client     *s3.Client
+	presigner  *s3.PresignClient
 	bucketName string
 	endpoint   string
 }
@@ -44,6 +46,7 @@ func NewS3Client(ctx context.Context, cfg *config.Config) (*S3Client, error) {
 
 	return &S3Client{
 		client:     awsS3Client,
+		presigner:  s3.NewPresignClient(awsS3Client),
 		bucketName: cfg.BucketName,
 		endpoint:   cfg.AWSEndpoint,
 	}, nil
@@ -108,4 +111,30 @@ func (s *S3Client) Delete(ctx context.Context, fileName string) error {
 	})
 
 	return err
+}
+
+// PresignUpload gera uma URL temporária para o cliente enviar (PUT) o arquivo direto ao S3.
+func (s *S3Client) PresignUpload(ctx context.Context, fileName string, expires time.Duration) (string, error) {
+	req, err := s.presigner.PresignPutObject(ctx, &s3.PutObjectInput{
+		Bucket: aws.String(s.bucketName),
+		Key:    aws.String(fileName),
+	}, s3.WithPresignExpires(expires))
+	if err != nil {
+		return "", err
+	}
+
+	return req.URL, nil
+}
+
+// PresignDownload gera uma URL temporária para baixar (GET) um arquivo de um bucket privado.
+func (s *S3Client) PresignDownload(ctx context.Context, fileName string, expires time.Duration) (string, error) {
+	req, err := s.presigner.PresignGetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucketName),
+		Key:    aws.String(fileName),
+	}, s3.WithPresignExpires(expires))
+	if err != nil {
+		return "", err
+	}
+
+	return req.URL, nil
 }
